@@ -10,6 +10,11 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reddit -d reddit_saas"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   pgadmin:
     image: dpage/pgadmin4:latest
@@ -22,7 +27,77 @@ services:
     volumes:
       - pgadmin_data:/var/lib/pgadmin
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
+
+  post-injestor:
+    build: ./post-injestor
+    restart: unless-stopped
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: reddit_saas
+      DB_USER: reddit
+      DB_PASSWORD: reddit
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  ai-pain-filter:
+    build: ./ai-pain-filter
+    restart: unless-stopped
+    environment:
+      PYTHONUNBUFFERED: "1"
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: reddit_saas
+      DB_USER: reddit
+      DB_PASSWORD: reddit
+      OLLAMA_URL: http://host.docker.internal:11434
+      OLLAMA_MODEL: llama3.2:3b
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  embedding-generator:
+    build: ./embedding-generator
+    restart: unless-stopped
+    environment:
+      PYTHONUNBUFFERED: "1"
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: reddit_saas
+      DB_USER: reddit
+      DB_PASSWORD: reddit
+      OLLAMA_URL: http://host.docker.internal:11434
+      OLLAMA_MODEL: nomic-embed-text
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  cluster-brain:
+    build: ./cluster-brain
+    restart: unless-stopped
+    environment:
+      PYTHONUNBUFFERED: "1"
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: reddit_saas
+      DB_USER: reddit
+      DB_PASSWORD: reddit
+      OLLAMA_URL: http://host.docker.internal:11434
+      NUM_CLUSTERS: 10
+      TOP_POSTS_PER_CLUSTER: 5
+      POLL_INTERVAL_SECONDS: 300
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
 
 volumes:
   postgres_data:
